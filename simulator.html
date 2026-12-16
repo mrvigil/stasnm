@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Habitable Zone Star System Builder</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: #0b0e17;
+      color: #e2e8f0;
+      display: flex;
+      flex-wrap: wrap;
+      min-height: 100vh;
+    }
+    #controls {
+      width: 340px;
+      padding: 20px;
+      background: #131826;
+      border-right: 1px solid #232b42;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    h1 { font-size: 1.2rem; margin: 0 0 4px 0; color: #fff; }
+    h2 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; margin: 8px 0 4px 0; }
+    .control-group { display: flex; flex-direction: column; gap: 6px; }
+    label { font-size: 0.85rem; display: flex; justify-content: space-between; }
+    input[type="range"], input[type="text"], input[type="number"] { width: 100%; }
+    input[type="text"], input[type="number"] {
+      padding: 6px 8px;
+      background: #1e2638;
+      border: 1px solid #334155;
+      border-radius: 4px;
+      color: #fff;
+    }
+    button {
+      padding: 8px 12px;
+      background: #3b82f6;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: #2563eb; }
+    button.danger { background: #ef4444; padding: 4px 8px; font-size: 0.75rem; }
+    button.danger:hover { background: #dc2626; }
+    .planet-item {
+      background: #1e2638;
+      padding: 8px 10px;
+      border-radius: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.85rem;
+    }
+    .status-badge {
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      font-weight: bold;
+      margin-left: 6px;
+    }
+    .hot { background: #7f1d1d; color: #fca5a5; }
+    .habitable { background: #14532d; color: #86efac; }
+    .cold { background: #1e3a8a; color: #93c5fd; }
+    #canvas-container {
+      flex: 1;
+      min-width: 300px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      padding: 20px;
+    }
+    canvas { background: #07090f; border-radius: 12px; border: 1px solid #1e293b; max-width: 100%; }
+    .legend {
+      margin-top: 12px;
+      display: flex;
+      gap: 16px;
+      font-size: 0.8rem;
+      color: #94a3b8;
+    }
+    .legend span { display: flex; align-items: center; gap: 6px; }
+    .swatch { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  </style>
+</head>
+<body>
+
+<div id="controls">
+  <div>
+    <h1>Star System Builder</h1>
+    <div style="font-size: 0.8rem; color: #94a3b8;">Adjust star properties & orbit distances</div>
+  </div>
+
+  <h2>Star Properties</h2>
+  <div class="control-group">
+    <label>Luminosity: <span id="lum-val">1.00 L☉</span></label>
+    <input type="range" id="luminosity" min="0.1" max="10" step="0.1" value="1.0" />
+  </div>
+
+  <div class="control-group">
+    <label>Temperature: <span id="temp-val">5778 K (G-type)</span></label>
+    <input type="range" id="temperature" min="2500" max="10000" step="100" value="5778" />
+  </div>
+
+  <div style="font-size: 0.8rem; background: #1e2638; padding: 8px; border-radius: 6px;">
+    <strong>Habitable Zone:</strong> <span id="hz-range">0.95 – 1.37 AU</span>
+  </div>
+
+  <h2>Add Planet</h2>
+  <div style="display: flex; gap: 6px;">
+    <input type="text" id="planet-name" placeholder="Name (e.g. Terra)" />
+    <input type="number" id="planet-au" placeholder="AU" step="0.1" min="0.1" max="10" value="1.0" style="width: 80px;" />
+    <button id="add-planet">Add</button>
+  </div>
+
+  <h2>Planets</h2>
+  <div id="planet-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
+</div>
+
+<div id="canvas-container">
+  <canvas id="simCanvas" width="650" height="650"></canvas>
+  <div class="legend">
+    <span><i class="swatch" style="background: rgba(34, 197, 94, 0.35); border: 1px solid #22c55e;"></i> Liquid-Water Habitable Zone</span>
+    <span><i class="swatch" style="background: #ef4444;"></i> Too Hot</span>
+    <span><i class="swatch" style="background: #22c55e;"></i> Habitable</span>
+    <span><i class="swatch" style="background: #3b82f6;"></i> Too Cold</span>
+  </div>
+</div>
+
+<script>
+  const canvas = document.getElementById("simCanvas");
+  const ctx = canvas.getContext("2d");
+
+  const lumSlider = document.getElementById("luminosity");
+  const tempSlider = document.getElementById("temperature");
+  const lumVal = document.getElementById("lum-val");
+  const tempVal = document.getElementById("temp-val");
+  const hzRangeText = document.getElementById("hz-range");
+  const planetListEl = document.getElementById("planet-list");
+
+  let luminosity = 1.0;
+  let temperature = 5778;
+  let planets = [
+    { name: "Mercury-like", au: 0.4, angle: 0.5 },
+    { name: "Earth-like", au: 1.0, angle: 2.1 },
+    { name: "Mars-like", au: 1.5, angle: 4.0 }
+  ];
+
+  // Kopparapu et al. (2013) simplified conservative habitable zone approximation
+  function getHabitableZone(L, T) {
+    const tDiff = T - 5780;
+    const sInner = 1.014 + 8.177e-5 * tDiff + 1.706e-9 * tDiff * tDiff;
+    const sOuter = 0.3438 + 5.894e-5 * tDiff + 1.655e-9 * tDiff * tDiff;
+    return {
+      inner: Math.sqrt(L / sInner),
+      outer: Math.sqrt(L / sOuter)
+    };
+  }
+
+  function getStarColor(T) {
+    if (T < 3700) return "#ff6b4a";      // M-type Red
+    if (T < 5200) return "#ffb36b";      // K-type Orange
+    if (T < 6000) return "#fff4b8";      // G-type Yellow-White
+    if (T < 7500) return "#ffffff";      // F-type White
+    return "#9bb8ff";                    // A-type Blue-White
+  }
+
+  function getSpectralClass(T) {
+    if (T < 3700) return "M-type";
+    if (T < 5200) return "K-type";
+    if (T < 6000) return "G-type";
+    if (T < 7500) return "F-type";
+    return "A-type";
+  }
+
+  function getPlanetStatus(au, hz) {
+    if (au < hz.inner) return { label: "Too Hot", cls: "hot", color: "#ef4444" };
+    if (au > hz.outer) return { label: "Too Cold", cls: "cold", color: "#3b82f6" };
+    return { label: "Habitable", cls: "habitable", color: "#22c55e" };
+  }
+
+  function updateUI() {
+    luminosity = parseFloat(lumSlider.value);
+    temperature = parseInt(tempSlider.value, 10);
+
+    lumVal.textContent = `${luminosity.toFixed(2)} L☉`;
+    tempVal.textContent = `${temperature} K (${getSpectralClass(temperature)})`;
+
+    const hz = getHabitableZone(luminosity, temperature);
+    hzRangeText.textContent = `${hz.inner.toFixed(2)} – ${hz.outer.toFixed(2)} AU`;
+
+    planetListEl.innerHTML = "";
+    planets.forEach((p, idx) => {
+      const status = getPlanetStatus(p.au, hz);
+      const div = document.createElement("div");
+      div.className = "planet-item";
+      div.innerHTML = `
+        <div>
+          <strong>${p.name}</strong> (${p.au.toFixed(2)} AU)
+          <span class="status-badge ${status.cls}">${status.label}</span>
+        </div>
+        <button class="danger" onclick="removePlanet(${idx})">✕</button>
+      `;
+      planetListEl.appendChild(div);
+    });
+  }
+
+  window.removePlanet = function(index) {
+    planets.splice(index, 1);
+    updateUI();
+  };
+
+  document.getElementById("add-planet").addEventListener("click", () => {
+    const nameInput = document.getElementById("planet-name");
+    const auInput = document.getElementById("planet-au");
+    const name = nameInput.value.trim() || `Planet ${planets.length + 1}`;
+    const au = parseFloat(auInput.value);
+
+    if (!isNaN(au) && au > 0) {
+      planets.push({ name, au, angle: Math.random() * Math.PI * 2 });
+      nameInput.value = "";
+      updateUI();
+    }
+  });
+
+  lumSlider.addEventListener("input", updateUI);
+  tempSlider.addEventListener("input", updateUI);
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
+    const hz = getHabitableZone(luminosity, temperature);
+
+    // Dynamic zoom scale so outer planets and HZ stay visible
+    const maxAU = Math.max(2.5, hz.outer * 1.25, ...planets.map(p => p.au * 1.15));
+    const pxPerAU = (canvas.width * 0.45) / maxAU;
+
+    // Draw Habitable Zone band
+    ctx.beginPath();
+    ctx.arc(cx, cy, hz.outer * pxPerAU, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(34, 197, 94, 0.22)";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, hz.inner * pxPerAU, 0, Math.PI * 2);
+    ctx.fillStyle = "#07090f";
+    ctx.fill();
+
+    // HZ boundary lines
+    [hz.inner, hz.outer].forEach(r => {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * pxPerAU, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(34, 197, 94, 0.5)";
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    });
+
+    // Draw Star
+    const starRadius = Math.min(28, Math.max(8, 10 + Math.sqrt(luminosity) * 4));
+    ctx.beginPath();
+    ctx.arc(cx, cy, starRadius, 0, Math.PI * 2);
+    ctx.fillStyle = getStarColor(temperature);
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = getStarColor(temperature);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Draw Planets & Orbits
+    planets.forEach(p => {
+      const r = p.au * pxPerAU;
+      const status = getPlanetStatus(p.au, hz);
+
+      // Orbit ring
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.2)";
+      ctx.stroke();
+
+      // Keplerian angular velocity approximation (v ~ 1 / a^1.5)
+      p.angle += 0.015 / Math.pow(p.au, 1.5);
+      const px = cx + Math.cos(p.angle) * r;
+      const py = cy + Math.sin(p.angle) * r;
+
+      // Planet dot
+      ctx.beginPath();
+      ctx.arc(px, py, 6, 0, Math.PI * 2);
+      ctx.fillStyle = status.color;
+      ctx.fill();
+
+      // Label
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "12px system-ui";
+      ctx.fillText(`${p.name} (${p.au} AU)`, px + 10, py + 4);
+    });
+
+    requestAnimationFrame(draw);
+  }
+
+  updateUI();
+  draw();
+</script>
+
+</body>
+</html>
+
